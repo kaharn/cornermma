@@ -71,6 +71,43 @@ GitHub [отключает расписание](https://docs.github.com/en/acti
 - 25 боёв записаны дважды: турнир переименовали («Noche UFC» и «UFC Fight Night»). Уникальность проверять по URL боя, а не по названию.
 - 27 строк результатов ссылаются на турниры, которых нет в списке: 25 из них и есть эти дубли, ещё 2 боя относятся к Road to UFC.
 - В результатах и статистике есть только имена, без id бойца. Одинаковые имена у 9 пар или групп бойцов.
-- Из 134 бойцов ближайших кардов 128 находятся по имени после удаления диакритики. Остальные шесть: Cam Nelson (Cameron Nelson), Ben Johnston (Benjamin Donovan Johnston), Meng Bo (Bo Meng), Sean King III (Sean King), Tina Black, Preston LaGrange. Первые четыре пары — вероятные алиасы, их нужно подтвердить; двух последних в таблице профилей нет.
+- Из 134 бойцов ближайших кардов 128 находятся по имени после удаления диакритики. Из остальных шести пятеро есть в профилях под другим именем, в том числе Preston LaGrange (Preston La Grange). У Tina Black профиля нет, но есть бой в результатах, она не дебютантка.
+- В результатах 25 имён не совпадают с профилями: для 21 найден алиас, у четверых (John Mitchell, Jose Souza, Tina Black, Tyrell Fortune) профиля нет. Список ниже.
 - Размах рук неизвестен у 2140 из 4630 бойцов, дата рождения у 779.
 - Репозиторий с CSV под GPL-3.0: файлы скачиваем при запуске, в свой репозиторий не копируем.
+
+## 5. Алиасы
+
+Файл: `backend/ingest/aliases.csv`. Первая 21 строка — имена из результатов, последние две встречаются только в кардах ESPN. Дата рождения в ESPN получена отдельным запросом.
+
+| Имя в источнике | Профиль | Рождение, профиль | Рождение, ESPN | Дата |
+| --- | --- | --- | --- | --- |
+| Adrian Luna Martinetti | Juan Adrian Luna | 1995-08-20 | 1995-08-20 | совпала |
+| Ben Johnston | Benjamin Donovan Johnston | 1990-10-11 | 1990-10-11 | совпала |
+| Cam Nelson | Cameron Nelson | 1998-07-28 | 1998-07-28 | совпала |
+| Hector Santiago | Hector de Sousa Santiago | 1993-03-23 | 1993-03-23 | совпала |
+| Ilimbek Akylbek | Ilimbek Akylbek Uulu | 2003-09-01 | не найден | НЕТ |
+| Joe Kropschot | Joseph Kropschot | 1995-06-19 | 1995-06-19 | совпала |
+| Kai Kamaka III | Kai Kamaka | 1995-01-05 | 1995-01-05 | совпала |
+| Levi Rodrigues Jr. | Levi Rodrigues | 1996-10-15 | 1996-10-15 | совпала |
+| Mahammadali Osmanli | Mehemmedeli Osmanli | 2004-08-05 | не найден | НЕТ |
+| Matthieu Letho-Duclos | Matthieu Duclos | 1995-04-04 | 1995-04-04 | совпала |
+| Michael Aswell Jr. | Michael Aswell | 2000-09-27 | 2000-09-27 | совпала |
+| Muhammad Saidov | Muhammad Said | 1996-01-10 | 1996-01-10 | совпала |
+| Nick Galanti | Nicholas Galanti | 1998-06-18 | 1998-06-18 | совпала |
+| Patricio Pitbull | Patricio Freire | 1987-07-07 | 1987-07-07 | совпала |
+| Rafael Cerquiera | Rafael Cerqueira | 1990-03-15 | 1990-03-15 | совпала |
+| Regina Tarin | Regina Malpica Rivera | 2004-10-19 | 2004-10-19 | совпала |
+| Sean King III | Sean King | 2003-10-17 | 2003-10-17 | совпала |
+| Shem Rock | Shaqueme Rock | 1993-11-05 | 1993-11-05 | совпала |
+| Waldo Cortes Acosta | Waldo Cortes-Acosta | 1991-10-03 | 1991-10-03 | совпала |
+| YiSak Lee | Yi Sak Lee | 2000-01-01 | 2000-01-11 | НЕТ |
+| Zach Reese | Zachary Reese | 1994-03-24 | 1994-03-24 | совпала |
+| Meng Bo | Bo Meng | 1996-04-21 | 1996-04-21 | совпала |
+| Preston LaGrange | Preston La Grange | 1998-12-16 | 1998-12-16 | совпала |
+
+Пояснения к строкам без совпадения даты:
+- **YiSak Lee:** имя, вес и год рождения те же, день отличается (1 и 11 января).
+- **Ilimbek Akylbek, Mahammadali Osmanli:** в ESPN по соперникам не найдены; совпадают вес и имя (во втором случае другая транслитерация).
+
+У Regina Tarin два профиля с одной датой рождения: Regina Malpica и Regina Malpica Rivera. Выбран второй: в нём то же прозвище «Kill Bill», что и в ESPN.

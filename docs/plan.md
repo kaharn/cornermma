@@ -15,11 +15,11 @@ RSS, Bluesky  ─┘   (здесь torch и transformers)                (Neon) 
 | Таблица | Поля | Уникальность |
 | --- | --- | --- |
 | `events` | name, starts_at, location?, ufcstats_url?, espn_id?, status | ufcstats_url; espn_id |
-| `fighters` | name, ufcstats_url?, espn_id?, height_cm?, reach_cm?, stance?, birth_date?, weight_lbs?, is_debutant, feature_vector? (JSONB) | ufcstats_url; espn_id |
+| `fighters` | name, ufcstats_url?, espn_id?, height_cm?, reach_cm?, stance?, birth_date?, weight_lbs?, feature_vector? (JSONB) | ufcstats_url; espn_id |
 | `fighter_aliases` | fighter_id, alias (нормализованный), source | (alias, fighter_id) |
 | `fights` | event_id, fighter_a_id, fighter_b_id, winner_id?, weight_class?, scheduled_rounds?, method?, end_round?, end_time?, status, ufcstats_url?, espn_id? | ufcstats_url; (event_id, fighter_a_id, fighter_b_id) |
 | `fight_stats` | fight_id, fighter_id, round, knockdowns, sig_landed, sig_attempted, td_landed, td_attempted, sub_attempts, reversals, control_seconds?, удары по зонам и позициям | (fight_id, fighter_id, round) |
-| `news_items` | url, title, source, kind (`news` / `post`), published_at, summary | url |
+| `news_items` | url, title, source, kind (`news` / `post`), published_at, cited_source?, summary? | url |
 | `news_signals` | news_item_id, fighter_id, sentiment, event_type?, score | (news_item_id, fighter_id, event_type), NULL считается равным NULL |
 | `model_versions` | kind, created_at, weights (BYTEA), metrics (JSONB), is_active | одна активная |
 | `predictions` | fight_id, model_version_id, created_at, p_a_stats, p_a_final, method_probs, factors, news_shifts (JSONB), frozen_at? | fight_id |
@@ -30,6 +30,8 @@ RSS, Bluesky  ─┘   (здесь torch и transformers)                (Neon) 
 - **Замена соперника:** старая пара получает `cancelled`, новая становится новой строкой. Бой отменяется, только если ответ ESPN прошёл проверку схемы и турнир в нём есть.
 - **Связь ESPN и CSV:** турнир ищется по дате ±1 день (у ESPN время в UTC) и паре бойцов, а не по названию.
 - **Тёзки:** имя и весовая категория. Если вариантов всё равно несколько, запись идёт в лог и не склеивается.
+- **Имена:** алиасы лежат в `backend/ingest/aliases.csv`. Если профиля нет, боец создаётся без профиля, бой сохраняется.
+- **Дебютант:** тот, у кого нет ни одного боя в результатах. Отсутствие профиля ничего не значит. Вычисляется запросом к `fights`, отдельного поля нет, чтобы оно не устаревало.
 - **Прогноз:** одна строка на бой, перезаписывается до начала турнира. После `frozen_at` не меняется.
 - **`/compare`:** API считает линейную модель из весов и `feature_vector`. Если победит сеть, добавится таблица заранее посчитанных пар.
 
@@ -43,6 +45,7 @@ backend/
   alembic.ini
   app/    main.py  db.py  models.py  schemas.py  queries.py
   ingest/ __main__.py  history.py  upcoming.py  names.py  news.py  posts.py
+          aliases.csv
   ml/     __main__.py  features.py  elo.py  models.py  train.py  predict.py
           text_model.py  news_rules.py
   migrations/
@@ -52,7 +55,7 @@ frontend/
   src/    main.tsx  api.ts  schema.d.ts (генерируется)  tokens.css
           pages/ Event  Fight  Compare  Accuracy
           components/
-.github/workflows/          ci.yml  daily.yml  results.yml  retrain.yml
+.github/workflows/          ci.yml  daily.yml  news.yml  results.yml  retrain.yml
 docs/                       research.md  plan.md
 ```
 
@@ -64,6 +67,24 @@ docs/                       research.md  plan.md
 
 Сравнение по годам walk-forward, температура подбирается на последнем году перед тестовым. В таблицу добавляются ориентиры из `research.md`: фаворит букмекеров 65,5–68,6 %, «всегда решение» 49,7 %.
 
+## Новости (этап 3)
+
+- **Сводка** (`news_items.summary`) собирается по шаблону из источника, бойца и типа события: «По данным MMA Fighting, Иван Иванов: травма». Нейросеть текст не пишет, описание из RSS не копируется и не сохраняется.
+- **Подтверждение** скандала или юридической истории: события одного типа об одном бойце от двух разных изданий, между публикациями не больше 7 дней. До подтверждения событие не показывается и на прогноз не влияет. Посты не считаются.
+- **Перепечатки:** при загрузке в заголовке и описании RSS ищется ссылка на другое издание («via», «according to», «first reported by» и адрес сайта). Найденное издание пишется в `cited_source`. Если вторая новость ссылается на первое издание или обе ссылаются на одно и то же, это один источник. Ограничение: перепечатку без ссылки в RSS так не обнаружить.
+
+## Расписание (этап 5)
+
+| Workflow | Когда (UTC) | Шаги |
+| --- | --- | --- |
+| `daily.yml` | раз в день | карды, новости, прогнозы |
+| `news.yml` | каждые 6 часов | новости, прогнозы |
+| `results.yml` | воскресенье и понедельник | результаты, статистика, сверка прогнозов |
+| `retrain.yml` | раз в месяц | переобучение и сравнение |
+| `ci.yml` | каждый push | тесты и линтеры |
+
+Все workflow, которые пишут в БД, входят в одну группу `concurrency` и не идут одновременно. Модель mDeBERTa хранится в `actions/cache`, ключ — ревизия модели. GitHub удаляет кэш после 7 дней без обращений, запуск каждые 6 часов его удерживает.
+
 ## Риски
 
 | Риск | Что делаем |
@@ -73,10 +94,10 @@ docs/                       research.md  plan.md
 | Bluesky потребует вход | Посты пропускаются с записью в лог, новости работают дальше |
 | Мало примеров на тип события | Тип с precision ниже 0,7 не влияет на прогноз |
 
-## Нужно решение
+## Принятые решения
 
-1. **Docker** на компьютере не найден, без него `docker-compose.yml` не запустить. Предложение: установить Docker Desktop или OrbStack.
-2. **RSS MMA Fighting** хранит около 14 часов. Предложение: собирать новости каждые 6 часов вместо одного раза в день.
-3. **GDELT** ненадёжен. Предложение: не подключать, хватит трёх RSS и Bluesky.
-4. **Bluesky** сейчас отдаёт поиск без входа. Предложение: начать без App Password.
-5. **Зависимости сверх списка:** `uvicorn` (запуск API), `openapi-typescript` (типы из OpenAPI), `eslint` с `typescript-eslint` (линтер фронтенда).
+1. Локальный Postgres работает в Docker.
+2. Новости собираются каждые 6 часов: RSS MMA Fighting хранит около 14 часов.
+3. GDELT не подключаем.
+4. Bluesky без App Password. Если вход потребуют, посты пропускаются с записью в лог.
+5. Зависимости сверх списка: `uvicorn`, `openapi-typescript`, `eslint` с `typescript-eslint`.
