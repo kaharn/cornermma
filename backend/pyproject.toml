@@ -1,0 +1,22 @@
+[project]
+name = "cornermma"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = ["fastapi", "psycopg[binary]", "sqlalchemy>=2", "uvicorn"]
+
+[dependency-groups]
+ingest = ["alembic", "httpx"]
+dev = ["pytest", "ruff"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

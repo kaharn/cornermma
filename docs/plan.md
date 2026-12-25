@@ -4,7 +4,7 @@
 
 ```text
 CSV (история) ─┐
-ESPN (карды)  ─┼─> GitHub Actions: ingest -> news -> predict ─> Postgres ─> FastAPI ─> React
+Wikipedia     ─┼─> GitHub Actions: ingest -> news -> predict ─> Postgres ─> FastAPI ─> React
 RSS, Bluesky  ─┘   (здесь torch и transformers)                (Neon)    (без torch)
 ```
 
@@ -14,10 +14,10 @@ RSS, Bluesky  ─┘   (здесь torch и transformers)                (Neon) 
 
 | Таблица | Поля | Уникальность |
 | --- | --- | --- |
-| `events` | name, starts_at, location?, ufcstats_url?, espn_id?, status | ufcstats_url; espn_id |
-| `fighters` | name, ufcstats_url?, espn_id?, height_cm?, reach_cm?, stance?, birth_date?, weight_lbs?, feature_vector? (JSONB) | ufcstats_url; espn_id |
+| `events` | name, event_date, location?, status, ufcstats_url?, wiki_page_id?, updated_at | ufcstats_url; wiki_page_id |
+| `fighters` | name, ufcstats_url?, height_cm?, reach_cm?, stance?, birth_date?, weight_lbs?, feature_vector? (JSONB) | ufcstats_url |
 | `fighter_aliases` | fighter_id, alias (нормализованный), source | (alias, fighter_id) |
-| `fights` | event_id, fighter_a_id, fighter_b_id, winner_id?, weight_class?, scheduled_rounds?, method?, end_round?, end_time?, status, ufcstats_url?, espn_id? | ufcstats_url; (event_id, fighter_a_id, fighter_b_id) |
+| `fights` | event_id, fighter_a_id, fighter_b_id?, winner_id?, weight_class?, scheduled_rounds?, method?, end_round?, end_time?, is_road_to_ufc, status, ufcstats_url? | ufcstats_url; (event_id, fighter_a_id, fighter_b_id), пока нет ufcstats_url |
 | `fight_stats` | fight_id, fighter_id, round, knockdowns, sig_landed, sig_attempted, td_landed, td_attempted, sub_attempts, reversals, control_seconds?, удары по зонам и позициям | (fight_id, fighter_id, round) |
 | `news_items` | url, title, source, kind (`news` / `post`), published_at, cited_source?, summary? | url |
 | `news_signals` | news_item_id, fighter_id, sentiment, event_type?, score | (news_item_id, fighter_id, event_type), NULL считается равным NULL |
@@ -27,9 +27,16 @@ RSS, Bluesky  ─┘   (здесь torch и transformers)                (Neon) 
 Решения:
 - **Порядок бойцов.** `fighter_a_id < fighter_b_id` (ограничение CHECK). Порядок углов из источника не сохраняется и не может попасть в модель.
 - **Статусы боя:** `scheduled`, `completed`, `cancelled`. DQ и No Contest: `completed`, `winner_id` пустой, `method` хранит причину.
-- **Замена соперника:** старая пара получает `cancelled`, новая становится новой строкой. Бой отменяется, только если ответ ESPN прошёл проверку схемы и турнир в нём есть.
-- **Связь ESPN и CSV:** турнир ищется по дате ±1 день (у ESPN время в UTC) и паре бойцов, а не по названию.
-- **Тёзки:** имя и весовая категория. Если вариантов всё равно несколько, запись идёт в лог и не склеивается.
+- **Ближайшие карды:** MediaWiki API `en.wikipedia.org`, два запроса в день: список турниров и все их страницы сразу. Ответ за день сохраняется в `backend/data/`, повторный запуск сеть не трогает. ESPN и ufc.com остаются запасными, кода для них нет.
+- **Турнир** узнаётся по `wiki_page_id`: страницы переименовывают.
+- **Дата без времени.** Википедия даёт только местную дату. Поэтому прогноз замораживается за сутки до неё (00:00 UTC предыдущего дня): турнир в Сиднее 7 февраля по UTC начинается ещё 6-го.
+- **Число раундов** Википедия не пишет. Пять раундов у главного и титульных боёв, три у остальных в карде, пусто в разделе «Announced bouts».
+- **Замена соперника:** старая пара получает `cancelled`, новая становится новой строкой. Когда вместо TBD назван соперник, обновляется та же строка. Бой с TBD прогноза не получает.
+- **Пустая или сломанная страница** ничего не меняет в сохранённом карде.
+- **Одна пара дважды за вечер:** так было в 1997 году (Sakuraba и Silveira), поэтому прошедшие бои различаются по URL. Статистика этих двух боёв в CSV неразличима и не загружается.
+- **Связь карда и CSV:** турнир ищется по дате ±1 день, бой по паре бойцов.
+- **Возраст** считается от даты рождения до даты боя.
+- **Тёзки:** имя, весовая категория и возраст на дату боя. Одного веса мало: два Jean Silva в лёгком весе различаются только возрастом. Если вариантов всё равно несколько, запись идёт в лог и не склеивается.
 - **Имена:** алиасы лежат в `backend/ingest/aliases.csv`. Если профиля нет, боец создаётся без профиля, бой сохраняется.
 - **Дебютант:** тот, у кого нет ни одного боя в результатах. Отсутствие профиля ничего не значит. Вычисляется запросом к `fights`, отдельного поля нет, чтобы оно не устаревало.
 - **Прогноз:** одна строка на бой, перезаписывается до начала турнира. После `frozen_at` не меняется.
@@ -85,11 +92,15 @@ docs/                       research.md  plan.md
 
 Все workflow, которые пишут в БД, входят в одну группу `concurrency` и не идут одновременно. Модель mDeBERTa хранится в `actions/cache`, ключ — ревизия модели. GitHub удаляет кэш после 7 дней без обращений, запуск каждые 6 часов его удерживает.
 
+## Сайт (этап 4)
+
+В подвале: «Данные обновлены: дата» (самое позднее `events.updated_at`) и ссылка на Википедию с указанием лицензии CC BY-SA.
+
 ## Риски
 
 | Риск | Что делаем |
 | --- | --- |
-| ESPN изменит ответ | Проверка через Pydantic, при ошибке workflow падает, старые данные остаются |
+| Изменится разметка Википедии | Страница с ошибкой разбора пропускается с записью в лог, её старый кард остаётся |
 | CSV перестанут обновлять | Проверка даты последнего боя, предупреждение в `/health` |
 | Bluesky потребует вход | Посты пропускаются с записью в лог, новости работают дальше |
 | Мало примеров на тип события | Тип с precision ниже 0,7 не влияет на прогноз |
